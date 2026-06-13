@@ -9,9 +9,9 @@
 
 ## デモ
 
-> GitHub Pages を有効にしているので、次のURLでそのまま動作します。  
-> `https://Uchiko.github.io/mandelbrot-explorer/mandelbrot-explorer.html`
-
+> 次のリンクをクリックすると、GitHub Pages上でそのまま動作します。
+>
+> <a href="https://Uchiko.github.io/mandelbrot-explorer/mandelbrot-explorer.html" target="_blank">Mandelbrot Explorer demo</a>
 ---
 
 ## 特徴
