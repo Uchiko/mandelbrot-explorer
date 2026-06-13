@@ -9,8 +9,8 @@
 
 ## デモ
 
-> GitHub Pages を有効にすると、以下のURLでそのまま動作します。  
-> `https://Uchiko.github.io/mandelbrot-explorer/`
+> GitHub Pages を有効にしているので、次のURLでそのまま動作します。  
+> `https://Uchiko.github.io/mandelbrot-explorer/mandelbrot-explorer.html`
 
 ---
 
