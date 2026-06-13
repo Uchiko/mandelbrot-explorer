@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Mandelbrot Explorer</title>
+<style>
+  :root{
+    --ink:#0b0e14;
+    --panel:rgba(13,17,26,0.84);
+    --line:rgba(127,180,255,0.18);
+    --text:#c9d4e8;
+    --muted:#8a97ad;
+    --accent:#7fb4ff;
+    --warn:#ffb454;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:var(--ink)}
+  body{
+    font-family:ui-monospace,'SF Mono','Cascadia Mono','Consolas','BIZ UDGothic',monospace;
+    color:var(--text);
+    -webkit-user-select:none;user-select:none;
+  }
+  #view{position:fixed;inset:0;display:block;cursor:grab;touch-action:none}
+  #view.dragging{cursor:grabbing}
+
+  .panel{
+    position:fixed;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:8px;
+    backdrop-filter:blur(10px);
+    -webkit-backdrop-filter:blur(10px);
+    padding:12px 14px;
+  }
+
+  /* ---- title ---- */
+  #title{
+    top:14px;left:14px;
+    padding:8px 14px;
+    font-size:11px;
+    letter-spacing:0.28em;
+    color:var(--accent);
+  }
+  #title b{font-weight:400;color:var(--text)}
+
+  /* ---- readout (instrument) ---- */
+  #readout{
+    left:14px;bottom:14px;
+    min-width:280px;
+    font-size:12px;
+    line-height:1.9;
+  }
+  #readout .row{display:flex;gap:10px}
+  #readout .k{
+    width:6.5em;flex:none;
+    color:var(--muted);
+    font-size:10px;letter-spacing:0.18em;
+    align-self:center;
+  }
+  #readout .v{
+    color:var(--text);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  #zoomV{color:var(--accent)}
+  #status{
+    margin-top:6px;padding-top:8px;
+    border-top:1px solid var(--line);
+    font-size:11px;color:var(--muted);
+    display:flex;align-items:center;gap:8px;
+  }
+  #dot{
+    width:7px;height:7px;border-radius:50%;
+    background:#39d98a;flex:none;
+    transition:background .2s;
+  }
+  #dot.busy{background:var(--warn);animation:pulse 0.9s ease-in-out infinite}
+  @keyframes pulse{50%{opacity:0.35}}
+  #precWarn{
+    display:none;margin-top:6px;
+    font-size:10px;letter-spacing:0.06em;
+    color:var(--warn);
+  }
+  #precWarn.show{display:block}
+
+  /* ---- controls ---- */
+  #controls{
+    right:14px;bottom:14px;
+    width:248px;
+    font-size:11px;
+  }
+  .ctl-label{
+    font-size:10px;letter-spacing:0.18em;color:var(--muted);
+    margin:10px 0 6px;
+  }
+  .ctl-label:first-child{margin-top:0}
+  #palettes{display:flex;flex-wrap:wrap;gap:6px}
+  .pal{
+    height:22px;flex:1 1 30%;
+    border-radius:4px;border:1px solid var(--line);
+    cursor:pointer;position:relative;
+  }
+  .pal.sel{outline:2px solid var(--accent);outline-offset:1px}
+  .slider-row{display:flex;align-items:center;gap:8px}
+  input[type=range]{
+    flex:1;-webkit-appearance:none;appearance:none;
+    height:3px;border-radius:2px;background:rgba(127,180,255,0.25);
+    outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;
+    width:13px;height:13px;border-radius:50%;
+    background:var(--accent);cursor:pointer;border:none;
+  }
+  input[type=range]::-moz-range-thumb{
+    width:13px;height:13px;border-radius:50%;
+    background:var(--accent);cursor:pointer;border:none;
+  }
+  input[type=range]:disabled::-webkit-slider-thumb{background:var(--muted)}
+  .num{width:4.5em;text-align:right;color:var(--text);flex:none}
+  .check-row{display:flex;align-items:center;gap:7px;margin-top:6px;cursor:pointer}
+  .check-row input{accent-color:var(--accent);cursor:pointer}
+  #btns{display:flex;gap:8px;margin-top:12px}
+  button{
+    flex:1;padding:7px 0;
+    font-family:inherit;font-size:11px;letter-spacing:0.1em;
+    color:var(--text);
+    background:rgba(127,180,255,0.10);
+    border:1px solid var(--line);border-radius:5px;
+    cursor:pointer;
+  }
+  button:hover{background:rgba(127,180,255,0.22)}
+  button:focus-visible,.pal:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  #autoB{
+    display:block;width:100%;margin-top:14px;padding:9px 0;
+    background:rgba(127,180,255,0.18);
+  }
+  #autoB.on{
+    background:var(--accent);color:#0b0e14;border-color:var(--accent);
+    font-weight:bold;
+  }
+
+  /* ---- help ---- */
+  #helpBtn{
+    position:fixed;top:14px;right:14px;
+    width:34px;height:34px;flex:none;
+    border-radius:8px;
+    background:var(--panel);border:1px solid var(--line);
+    color:var(--accent);font-size:14px;
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  }
+  #help{
+    top:56px;right:14px;
+    width:248px;display:none;
+    font-size:11px;line-height:2.0;
+  }
+  #help.show{display:block}
+  #help .k{color:var(--accent)}
+
+  @media (max-width:640px){
+    #readout{min-width:0;right:14px;bottom:172px;font-size:11px}
+    #controls{left:14px;width:auto}
+    #title{display:none}
+    #help{width:auto;left:14px}
+  }
+</style>
+</head>
+<body>
+
+<canvas id="view"></canvas>
+
+<div class="panel" id="title">MANDELBROT <b>EXPLORER</b></div>
+
+<div class="panel" id="readout" aria-live="polite">
+  <div class="row"><span class="k">RE(C)</span><span class="v" id="reV">-0.6</span></div>
+  <div class="row"><span class="k">IM(C)</span><span class="v" id="imV">0.0</span></div>
+  <div class="row"><span class="k">拡大率</span><span class="v" id="zoomV">×1.00e+0</span></div>
+  <div class="row"><span class="k">反復回数</span><span class="v" id="iterV">100</span></div>
+  <div id="status"><span id="dot"></span><span id="statV">準備中…</span></div>
+  <div id="precWarn">⚠ 倍精度演算の限界に接近 — これ以上拡大すると画素が粗くなります</div>
+</div>
+
+<button id="helpBtn" aria-label="操作方法">?</button>
+<div class="panel" id="help">
+  <div><span class="k">ドラッグ</span> … 移動</div>
+  <div><span class="k">ホイール / ピンチ</span> … ズーム</div>
+  <div><span class="k">ダブルクリック</span> … その点へ2.5倍ズーム</div>
+  <div><span class="k">矢印キー</span> … 移動 / <span class="k">+ −</span> … ズーム</div>
+  <div><span class="k">R</span> … リセット / <span class="k">S</span> … PNG保存</div>
+  <div><span class="k">A</span> … 自動探索の開始 / 停止</div>
+</div>
+
+<div class="panel" id="controls">
+  <div class="ctl-label">カラーパレット</div>
+  <div id="palettes"></div>
+
+  <div class="ctl-label">色の密度</div>
+  <div class="slider-row">
+    <input type="range" id="densS" min="0" max="1" step="0.001" value="0.35">
+    <span class="num" id="densV"></span>
+  </div>
+
+  <div class="ctl-label">最大反復回数</div>
+  <div class="slider-row">
+    <input type="range" id="iterS" min="0" max="1" step="0.001" value="0.2">
+    <span class="num" id="iterN"></span>
+  </div>
+  <label class="check-row"><input type="checkbox" id="autoIter" checked>拡大率に応じて自動調整</label>
+
+  <button id="autoB">自動探索を開始</button>
+  <div id="btns">
+    <button id="resetB">リセット</button>
+    <button id="saveB">PNG保存</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* ===================== Web Worker(並列計算) ===================== */
+const WORKER_SRC = `
+function mandel(cx, cy, maxIter){
+  // メインカーディオイドと第2バルブの内部判定(高速化)
+  var xm = cx - 0.25;
+  var q = xm*xm + cy*cy;
+  if (q*(q + xm) <= 0.25*cy*cy) return -1;
+  var xp = cx + 1.0;
+  if (xp*xp + cy*cy <= 0.0625) return -1;
+
+  var x = 0.0, y = 0.0, x2 = 0.0, y2 = 0.0, i = 0;
+  while (x2 + y2 <= 256.0 && i < maxIter){
+    y = 2.0*x*y + cy;
+    x = x2 - y2 + cx;
+    x2 = x*x; y2 = y*y;
+    i++;
+  }
+  if (i >= maxIter) return -1;
+  // 連続着色(smooth iteration count)
+  var logZn = Math.log(x2 + y2) / 2.0;
+  var nu = Math.log(logZn / Math.LN2) / Math.LN2;
+  return i + 1.0 - nu;
+}
+self.onmessage = function(e){
+  var d = e.data;
+  var rows = d.yEnd - d.yStart;
+  var W = d.width, s = d.step;
+  var out = new Float32Array(W * rows);
+  for (var py = 0; py < rows; py += s){
+    var cy = d.cyTop - (d.yStart + py) * d.scale;
+    var yMax = Math.min(py + s, rows);
+    for (var px = 0; px < W; px += s){
+      var v = mandel(d.cx0 + px * d.scale, cy, d.maxIter);
+      var xMax = Math.min(px + s, W);
+      for (var by = py; by < yMax; by++){
+        var ro = by * W;
+        for (var bx = px; bx < xMax; bx++) out[ro + bx] = v;
+      }
+    }
+  }
+  postMessage({token: d.token, yStart: d.yStart, yEnd: d.yEnd, out: out}, [out.buffer]);
+};
+`;
+
+/* ===================== パレット定義 ===================== */
+const LUT_N = 2048;
+const PALETTES = [
+  {name:'宇宙', stops:[[0,[0,7,100]],[0.16,[32,107,203]],[0.42,[237,255,255]],[0.6425,[255,170,0]],[0.8575,[0,2,0]],[1,[0,7,100]]]},
+  {name:'炎',   stops:[[0,[10,0,0]],[0.25,[160,15,0]],[0.5,[255,120,0]],[0.75,[255,235,120]],[0.9,[255,255,255]],[1,[10,0,0]]]},
+  {name:'氷',   stops:[[0,[2,4,18]],[0.3,[18,60,140]],[0.6,[90,190,235]],[0.85,[235,250,255]],[1,[2,4,18]]]},
+  {name:'森',   stops:[[0,[6,18,8]],[0.3,[24,90,40]],[0.6,[140,190,70]],[0.85,[245,240,200]],[1,[6,18,8]]]},
+  {name:'真鍮', stops:[[0,[12,8,4]],[0.3,[110,70,25]],[0.6,[220,170,80]],[0.85,[255,245,215]],[1,[12,8,4]]]},
+  {name:'墨',   stops:[[0,[0,0,0]],[0.5,[255,255,255]],[1,[0,0,0]]]},
+];
+function buildLUT(stops){
+  const lut = new Uint8Array(LUT_N * 3);
+  for (let i = 0; i < LUT_N; i++){
+    const t = i / LUT_N;
+    let a = stops[0], b = stops[stops.length - 1];
+    for (let s = 0; s < stops.length - 1; s++){
+      if (t >= stops[s][0] && t <= stops[s + 1][0]){ a = stops[s]; b = stops[s + 1]; break; }
+    }
+    const f = (b[0] === a[0]) ? 0 : (t - a[0]) / (b[0] - a[0]);
+    lut[i*3]   = a[1][0] + (b[1][0] - a[1][0]) * f;
+    lut[i*3+1] = a[1][1] + (b[1][1] - a[1][1]) * f;
+    lut[i*3+2] = a[1][2] + (b[1][2] - a[1][2]) * f;
+  }
+  return lut;
+}
+PALETTES.forEach(p => p.lut = buildLUT(p.stops));
+let curPal = 0;
+
+/* ===================== 状態 ===================== */
+const cv  = document.getElementById('view');
+const ctx = cv.getContext('2d');
+const snap = document.createElement('canvas');
+const sctx = snap.getContext('2d');
+
+let W = 0, H = 0, dpr = 1;
+const view = { cx: -0.6, cy: 0, scale: 0.005 };
+let baseScale = 0.005;
+let snapView = null;            // スナップショット撮影時のビュー
+let valBuf = null, valView = null;  // 再着色用の反復値バッファ
+const MIN_SCALE = 1.2e-16;      // 倍精度の実用限界
+const WARN_SCALE = 1e-13;
+
+let autoIter = true;
+let manualIter = 300;
+let density = 0.35;             // スライダー値(0–1)
+
+function densCoef(){ return 0.02 + Math.pow(density, 2) * 0.6; }
+function curIter(){
+  if (!autoIter) return manualIter;
+  const zoom = Math.max(1, baseScale / view.scale);
+  const lg = Math.log10(zoom);
+  return Math.min(20000, Math.round(100 + 140 * Math.pow(lg + 0.5, 1.35)));
+}
+
+/* ===================== Worker管理 ===================== */
+const workerN = Math.min(navigator.hardwareConcurrency || 4, 8);
+const blobURL = URL.createObjectURL(new Blob([WORKER_SRC], {type:'application/javascript'}));
+const workers = [];
+let token = 0;
+let pass = null;   // {token, step, jobs[], pending, params, t0, iter}
+
+for (let i = 0; i < workerN; i++){
+  const w = new Worker(blobURL);
+  w.busy = false;
+  w.onmessage = e => {
+    w.busy = false;
+    const m = e.data;
+    if (pass && m.token === pass.token){
+      drawBand(m.yStart, m.yEnd, new Float32Array(m.out));
+      pass.pending--;
+      feed(w);
+      if (pass.pending === 0 && pass.jobs.length === 0) passDone();
+    } else {
+      feed(w);
+    }
+  };
+  workers.push(w);
+}
+
+function feed(w){
+  if (!pass || w.busy) return;
+  const job = pass.jobs.pop();
+  if (!job) return;
+  w.busy = true;
+  pass.pending++;
+  w.postMessage(Object.assign({token: pass.token, step: pass.step}, pass.params, job));
+}
+
+function startPass(step, coarseOnly){
+  token++;
+  const cx0   = view.cx - (W / 2) * view.scale;
+  const cyTop = view.cy + (H / 2) * view.scale;
+  const iter = curIter();
+  const bandH = Math.max(16, Math.ceil(H / (workerN * 4)));
+  const jobs = [];
+  for (let y = 0; y < H; y += bandH) jobs.push({yStart: y, yEnd: Math.min(y + bandH, H)});
+  jobs.reverse();
+  pass = {
+    token, step, jobs, pending: 0, t0: performance.now(), iter,
+    coarseOnly: !!coarseOnly,
+    params: {width: W, cx0, cyTop, scale: view.scale, maxIter: iter},
+    view: {cx: view.cx, cy: view.cy, scale: view.scale}
+  };
+  if (step === 4){ valView = null; }   // 計算中はバッファ無効
+  setBusy(true);
+  workers.forEach(feed);
+}
+
+function passDone(){
+  const ms = performance.now() - pass.t0;
+  const last = pass.step === 1 || pass.coarseOnly;
+  // スナップショット更新(以後のプレビュー変形の元絵)
+  sctx.drawImage(cv, 0, 0);
+  snapView = pass.view;
+  if (last){
+    const fineDone = pass.step === 1;
+    valView = pass.view;
+    setBusy(false, ms, pass.iter);
+    pass = null;
+    if (auto.on) autoOnPass(fineDone);
+  } else {
+    document.getElementById('statV').textContent = '精細描画中…';
+    startPass(1);
+  }
+}
+
+/* ===================== 着色 ===================== */
+function colorize(vals, img){
+  const d = img.data, lut = PALETTES[curPal].lut, k = densCoef();
+  for (let i = 0; i < vals.length; i++){
+    const v = vals[i], o = i * 4;
+    if (v < 0){
+      d[o] = 0; d[o+1] = 0; d[o+2] = 0;
+    } else {
+      let t = (Math.sqrt(v) * k) % 1;
+      const li = ((t * LUT_N) | 0) * 3;
+      d[o] = lut[li]; d[o+1] = lut[li+1]; d[o+2] = lut[li+2];
+    }
+    d[o+3] = 255;
+  }
+}
+function drawBand(y0, y1, vals){
+  if (valBuf) valBuf.set(vals, y0 * W);
+  const img = ctx.createImageData(W, y1 - y0);
+  colorize(vals, img);
+  ctx.putImageData(img, 0, y0);
+}
+function recolorAll(){
+  // ビューが変わっていなければ再計算せず着色のみやり直す
+  if (valBuf && valView &&
+      valView.cx === view.cx && valView.cy === view.cy && valView.scale === view.scale){
+    const img = ctx.createImageData(W, H);
+    colorize(valBuf, img);
+    ctx.putImageData(img, 0, 0);
+    sctx.drawImage(cv, 0, 0);
+    snapView = valView;
+  } else {
+    scheduleRender();
+  }
+}
+
+/* ===================== プレビュー変形と描画予約 ===================== */
+function preview(){
+  if (!snapView) return;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+  const r = snapView.scale / view.scale;
+  const dx = ((snapView.cx - (W/2)*snapView.scale) - (view.cx - (W/2)*view.scale)) / view.scale;
+  const dy = ((view.cy + (H/2)*view.scale) - (snapView.cy + (H/2)*snapView.scale)) / view.scale;
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(snap, dx, dy, W * r, H * r);
+}
+let timer = null;
+function scheduleRender(){
+  preview();
+  updateHUD();
+  clearTimeout(timer);
+  pass = null;          // 進行中パスの結果を破棄
+  token++;
+  setBusy(true);
+  timer = setTimeout(() => startPass(4), 110);
+}
+
+/* ===================== HUD ===================== */
+const $ = id => document.getElementById(id);
+function fmtCoord(x){
+  const dig = Math.min(16, Math.max(4, Math.ceil(-Math.log10(view.scale)) + 2));
+  return x.toFixed(dig);
+}
+function updateHUD(){
+  $('reV').textContent = fmtCoord(view.cx);
+  $('imV').textContent = fmtCoord(view.cy);
+  const zoom = baseScale / view.scale;
+  $('zoomV').textContent = '×' + zoom.toExponential(2).replace('e+', 'e+').replace('e', 'e');
+  $('iterV').textContent = curIter().toLocaleString() + (autoIter ? '(自動)' : '');
+  $('precWarn').classList.toggle('show', view.scale < WARN_SCALE);
+}
+function setBusy(b, ms, iter){
+  $('dot').classList.toggle('busy', b);
+  if (b){
+    $('statV').textContent = '描画中…';
+  } else {
+    $('statV').textContent = '完了 ' + Math.round(ms) + ' ms / ' + iter.toLocaleString() + ' 反復';
+  }
+}
+
+/* ===================== ビュー操作 ===================== */
+function px2c(px, py){
+  return [ view.cx + (px - W/2) * view.scale,
+           view.cy - (py - H/2) * view.scale ];
+}
+function zoomAt(px, py, f){
+  stopAuto();
+  const [re, im] = px2c(px, py);
+  let ns = view.scale / f;
+  ns = Math.max(MIN_SCALE, Math.min(ns, baseScale * 8));
+  view.scale = ns;
+  view.cx = re - (px - W/2) * ns;
+  view.cy = im + (py - H/2) * ns;
+  scheduleRender();
+}
+function panBy(dx, dy){   // デバイスピクセル単位
+  stopAuto();
+  view.cx -= dx * view.scale;
+  view.cy += dy * view.scale;
+  scheduleRender();
+}
+function resetView(){
+  stopAuto();
+  view.cx = -0.6; view.cy = 0;
+  view.scale = baseScale;
+  scheduleRender();
+}
+
+/* ===================== 自動探索 ===================== */
+// 1段ごとに「ズーム → 精細描画の完了を待つ → 静止して鑑賞」を繰り返す段階式
+const STEP_IN   = 2.4;     // 1段あたりのズームイン倍率
+const STEP_OUT  = 3.5;     // 1段あたりのズームアウト倍率
+const ANIM_MS   = 750;     // 1段のズームアニメーション時間
+const DWELL_IN  = 1500;    // ズームイン後の静止時間(ms)
+const DWELL_OUT = 800;     // ズームアウト後の静止時間(ms)
+const REKICK_MS = 1000;    // 描画が失われた場合の再発行までの猶予
+const auto = {
+  on: false, phase: 'idle', dir: 'in', target: null, goalScale: 0,
+  anim: null, holdUntil: 0, waitStart: 0, lastPass: 0, raf: 0
+};
+
+// 描画済みの反復値バッファから「境界に近い点」を選ぶ。
+// v < 0(集合内部 = 真っ黒)と v <= 1(何もない外側)は候補から除外する。
+function pickTarget(centralOnly){
+  if (!valView || !valBuf) return null;
+  const vv = valView;
+  const m = centralOnly ? 0.18 : 0.05;
+  const x0 = (W * m) | 0, x1 = (W * (1 - m)) | 0;
+  const y0 = (H * m) | 0, y1 = (H * (1 - m)) | 0;
+  const cand = [];
+  for (let t = 0; t < 900; t++){
+    const px = x0 + ((Math.random() * (x1 - x0)) | 0);
+    const py = y0 + ((Math.random() * (y1 - y0)) | 0);
+    const v = valBuf[py * W + px];
+    if (v <= 1) continue;
+    cand.push({px, py, v});
+  }
+  if (!cand.length) return null;
+  cand.sort((a, b) => b.v - a.v);   // 反復値が大きい = 境界に近い
+  const c = cand[(Math.random() * Math.min(cand.length, 18)) | 0];
+  return {
+    re: vv.cx + (c.px - W/2) * vv.scale,
+    im: vv.cy - (c.py - H/2) * vv.scale
+  };
+}
+
+// 画面中央付近が集合内部(黒)で占められている割合
+function interiorFraction(){
+  if (!valBuf) return 0;
+  let hit = 0;
+  const x0 = (W*0.3)|0, x1 = (W*0.7)|0, y0 = (H*0.3)|0, y1 = (H*0.7)|0;
+  for (let t = 0; t < 400; t++){
+    const px = x0 + ((Math.random() * (x1 - x0)) | 0);
+    const py = y0 + ((Math.random() * (y1 - y0)) | 0);
+    if (valBuf[py * W + px] < 0) hit++;
+  }
+  return hit / 400;
+}
+
+function ease(u){ return u < 0.5 ? 2*u*u : 1 - Math.pow(-2*u + 2, 2) / 2; }
+
+function newGoal(){
+  const depth = 3 + Math.random() * 9;   // 目標倍率 ×1e3 〜 ×1e12
+  auto.goalScale = Math.max(MIN_SCALE * 20, baseScale / Math.pow(10, depth));
+}
+
+// 次の1段(ズームイン or ズームアウト)を準備してアニメーション開始
+function beginStep(){
+  if (auto.dir === 'in'){
+    // 段ごとに最新の精細描画結果から境界上の点を選び直す(黒い内部を回避)
+    const t = pickTarget(true) || pickTarget(false);
+    if (!t || interiorFraction() > 0.9) auto.dir = 'out';
+    else auto.target = t;
+  }
+
+  const s0 = view.scale;
+  let s1 = auto.dir === 'in' ? s0 / STEP_IN : s0 * STEP_OUT;
+  s1 = Math.max(MIN_SCALE * 20, Math.min(s1, baseScale));
+  let c1x, c1y;
+  if (auto.dir === 'in'){
+    const k = (s1 / s0) * 0.55;   // ターゲットを段ごとに画面中心へ引き寄せる
+    c1x = auto.target.re + (view.cx - auto.target.re) * k;
+    c1y = auto.target.im + (view.cy - auto.target.im) * k;
+  } else {
+    c1x = view.cx; c1y = view.cy; // ズームアウトは移動せず、その場で行う
+  }
+  auto.anim = {c0x: view.cx, c0y: view.cy, s0, c1x, c1y, s1, t0: performance.now()};
+  auto.phase = 'anim';
+}
+
+// 描画パス完了時に呼ばれる: 精細描画が終わったら静止フェーズへ進む
+function autoOnPass(fineDone){
+  if (auto.phase === 'waitR' && fineDone) enterDwell(performance.now());
+}
+function enterDwell(ts){
+  auto.phase = 'dwell';
+  auto.holdUntil = ts + (auto.dir === 'in' ? DWELL_IN : DWELL_OUT);
+}
+
+function autoTick(ts){
+  if (!auto.on) return;
+
+  if (auto.phase === 'anim'){
+    const a = auto.anim;
+    const u = (ts - a.t0) / ANIM_MS;
+    if (u >= 1){
+      view.scale = a.s1; view.cx = a.c1x; view.cy = a.c1y;
+      auto.anim = null;
+      auto.phase = 'waitR';            // 精細描画の完了を待つ
+      auto.waitStart = ts;
+      preview(); updateHUD();
+      scheduleRender();                // 粗 → 精細のフル描画
+    } else {
+      const e = ease(u);
+      view.scale = a.s0 * Math.pow(a.s1 / a.s0, e);
+      view.cx = a.c0x + (a.c1x - a.c0x) * e;
+      view.cy = a.c0y + (a.c1y - a.c0y) * e;
+      preview(); updateHUD();
+      if (!pass && ts - auto.lastPass > 140){
+        auto.lastPass = ts;
+        startPass(4, true);            // 移動中だけは粗描画でつなぐ
+      }
+    }
+  }
+  else if (auto.phase === 'waitR'){
+    // 精細描画の完了(autoOnPass)のみで先へ進む。時間切れでのスキップはしない。
+    // 万一パスが失われて何も走っていなければ描画を再発行する。
+    if (!pass && ts - auto.waitStart > REKICK_MS){
+      auto.waitStart = ts;
+      scheduleRender();
+    }
+  }
+  else if (auto.phase === 'dwell'){
+    if (ts >= auto.holdUntil){
+      if (auto.dir === 'in' && view.scale <= auto.goalScale * 1.01){
+        auto.dir = 'out';              // 目標深度に到達 → 上昇へ
+      } else if (auto.dir === 'out' && view.scale >= baseScale * 0.98){
+        auto.dir = 'in';               // 全景に到達 → 新しい目標で再び降下
+        newGoal();
+      }
+      beginStep();
+    }
+  }
+  else if (auto.phase === 'choose'){
+    if (ts >= auto.holdUntil){
+      if (valView){ auto.dir = 'in'; newGoal(); beginStep(); }
+      else {
+        if (!pass) scheduleRender();   // 初回描画が無ければ発行して待つ
+        auto.holdUntil = ts + 300;
+      }
+    }
+  }
+
+  auto.raf = requestAnimationFrame(autoTick);
+}
+
+function startAuto(){
+  if (auto.on) return;
+  auto.on = true;
+  auto.phase = 'choose';
+  auto.holdUntil = performance.now() + 500;
+  clearTimeout(timer);
+  $('autoB').textContent = '自動探索を停止';
+  $('autoB').classList.add('on');
+  auto.raf = requestAnimationFrame(autoTick);
+}
+function stopAuto(){
+  if (!auto.on) return;
+  auto.on = false;
+  cancelAnimationFrame(auto.raf);
+  $('autoB').textContent = '自動探索を開始';
+  $('autoB').classList.remove('on');
+  scheduleRender();
+}
+
+/* ===================== 入力(マウス / タッチ / キー) ===================== */
+const ptrs = new Map();
+let pinchD = 0;
+
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (ptrs.size === 2){
+    const [a, b] = [...ptrs.values()];
+    pinchD = Math.hypot(a.x - b.x, a.y - b.y);
+  }
+  cv.classList.add('dragging');
+});
+cv.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  const p = ptrs.get(e.pointerId);
+  const nx = e.clientX, ny = e.clientY;
+
+  if (ptrs.size === 1){
+    panBy((nx - p.x) * dpr, (ny - p.y) * dpr);
+  } else if (ptrs.size === 2){
+    p.x = nx; p.y = ny;
+    const [a, b] = [...ptrs.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    const mx = (a.x + b.x) / 2 * dpr, my = (a.y + b.y) / 2 * dpr;
+    if (pinchD > 0 && d > 0) zoomAt(mx, my, d / pinchD);
+    pinchD = d;
+    return;
+  }
+  p.x = nx; p.y = ny;
+});
+function ptrUp(e){
+  ptrs.delete(e.pointerId);
+  pinchD = 0;
+  if (ptrs.size === 0) cv.classList.remove('dragging');
+}
+cv.addEventListener('pointerup', ptrUp);
+cv.addEventListener('pointercancel', ptrUp);
+
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoomAt(e.clientX * dpr, e.clientY * dpr, Math.exp(-e.deltaY * 0.0016));
+}, {passive: false});
+
+cv.addEventListener('dblclick', e => {
+  zoomAt(e.clientX * dpr, e.clientY * dpr, 2.5);
+});
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const st = 60 * dpr;
+  switch (e.key){
+    case 'ArrowLeft':  panBy(st, 0);  break;
+    case 'ArrowRight': panBy(-st, 0); break;
+    case 'ArrowUp':    panBy(0, st);  break;
+    case 'ArrowDown':  panBy(0, -st); break;
+    case '+': case '=': zoomAt(W/2, H/2, 1.5); break;
+    case '-': case '_': zoomAt(W/2, H/2, 1/1.5); break;
+    case 'r': case 'R': resetView(); break;
+    case 's': case 'S': savePNG(); break;
+    case 'a': case 'A': auto.on ? stopAuto() : startAuto(); break;
+    default: return;
+  }
+  e.preventDefault();
+});
+
+/* ===================== UI ===================== */
+const palBox = $('palettes');
+PALETTES.forEach((p, i) => {
+  const el = document.createElement('div');
+  el.className = 'pal' + (i === curPal ? ' sel' : '');
+  el.title = p.name;
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.setAttribute('aria-label', 'パレット: ' + p.name);
+  const g = [];
+  for (let t = 0; t <= 10; t++){
+    const li = (((t/10) * (LUT_N-1)) | 0) * 3;
+    g.push(`rgb(${p.lut[li]},${p.lut[li+1]},${p.lut[li+2]}) ${t*10}%`);
+  }
+  el.style.background = `linear-gradient(90deg, ${g.join(',')})`;
+  const pick = () => {
+    curPal = i;
+    palBox.querySelectorAll('.pal').forEach(x => x.classList.remove('sel'));
+    el.classList.add('sel');
+    recolorAll();
+  };
+  el.addEventListener('click', pick);
+  el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+  palBox.appendChild(el);
+});
+
+const densS = $('densS');
+function updDens(){
+  density = parseFloat(densS.value);
+  $('densV').textContent = densCoef().toFixed(3);
+}
+densS.addEventListener('input', () => { updDens(); recolorAll(); });
+updDens();
+
+const iterS = $('iterS'), autoCk = $('autoIter');
+function sliderToIter(t){ return Math.round(50 * Math.pow(400, t)); }
+function updIterUI(){
+  iterS.disabled = autoIter;
+  $('iterN').textContent = (autoIter ? curIter() : manualIter).toLocaleString();
+}
+iterS.addEventListener('input', () => {
+  manualIter = sliderToIter(parseFloat(iterS.value));
+  updIterUI();
+});
+iterS.addEventListener('change', () => scheduleRender());
+autoCk.addEventListener('change', () => {
+  autoIter = autoCk.checked;
+  if (!autoIter){
+    // 現在の自動値からシームレスに引き継ぐ
+    manualIter = curIter();
+    iterS.value = (Math.log(manualIter / 50) / Math.log(400)).toFixed(3);
+  }
+  updIterUI();
+  scheduleRender();
+});
+
+$('resetB').addEventListener('click', resetView);
+$('saveB').addEventListener('click', savePNG);
+$('autoB').addEventListener('click', () => auto.on ? stopAuto() : startAuto());
+$('helpBtn').addEventListener('click', () => $('help').classList.toggle('show'));
+
+function savePNG(){
+  cv.toBlob(blob => {
+    const a = document.createElement('a');
+    const zoom = (baseScale / view.scale).toExponential(1);
+    a.href = URL.createObjectURL(blob);
+    a.download = `mandelbrot_re${view.cx.toFixed(8)}_im${view.cy.toFixed(8)}_x${zoom}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, 'image/png');
+}
+
+/* ===================== リサイズと起動 ===================== */
+function resize(){
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = window.innerWidth, ch = window.innerHeight;
+  W = Math.max(1, Math.round(cw * dpr));
+  H = Math.max(1, Math.round(ch * dpr));
+  cv.width = W;  cv.height = H;
+  cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
+  snap.width = W; snap.height = H;
+  snapView = null;
+  valBuf = new Float32Array(W * H);
+  valView = null;
+  baseScale = Math.max(3.4 / W, 2.8 / H);
+  view.scale = Math.max(MIN_SCALE, Math.min(view.scale, baseScale * 8));
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+  scheduleRender();
+}
+let rsT = null;
+window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(resize, 120); });
+
+// 起動
+dpr = Math.min(window.devicePixelRatio || 1, 2);
+resize();
+view.scale = baseScale;
+resetView();
+updIterUI();
+
+// 自動反復回数の表示をズームに追従させる
+setInterval(() => { if (autoIter) updIterUI(); }, 500);
+</script>
+</body>
+</html>
