@@ -1,6 +1,6 @@
-# Mandelbrot Explorer
+# Mandelbrot Explorer (with auto exploring mode) by Claude.ai
 
-ブラウザだけで動作するマンデルブロー集合のインタラクティブエクスプローラーです。  
+ブラウザだけで動作するマンデルブロー集合のインタラクティブエクスプローラーです。 Claude.aiに丸投げして作ってもらいました。
 ライブラリ・サーバー不要。HTMLファイル1つをブラウザで開くだけで使えます。
 
 ![Mandelbrot Explorer](https://img.shields.io/badge/HTML-single%20file-blue) ![License](https://img.shields.io/badge/license-MIT-green)
